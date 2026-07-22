@@ -1,0 +1,12 @@
+langchain
+langchain-community
+sentence-transformers
+faiss-cpu
+pymupdf
+beautifulsoup4
+requests
+fastapi
+uvicorn
+streamlit
+transformers
+torch
