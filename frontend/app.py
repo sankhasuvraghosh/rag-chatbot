@@ -341,7 +341,6 @@ def call_health() -> bool:
         return r.status_code == 200
     except:
         return False
-
 def render_message(role: str, content: str, sources=None):
     if role == "user":
         st.markdown(f"""
@@ -349,26 +348,18 @@ def render_message(role: str, content: str, sources=None):
             <div class="bubble-user">{content}</div>
         </div>""", unsafe_allow_html=True)
     else:
-        sources_html = ""
-        if sources:
-            chunks = "".join(
-                f'<div style="margin-bottom:6px;padding:6px 8px;background:#161b27;border-radius:6px;">📄 {s[:180]}{"…" if len(s) > 180 else ""}</div>'
-                for s in sources
-            )
-            sources_html = f"""
-            <div class="sources-block">
-                <div class="sources-title">📎 Retrieved Sources</div>
-                {chunks}
-            </div>"""
         st.markdown(f"""
         <div class="msg-bot">
             <div class="bot-avatar">🤖</div>
             <div>
                 <div class="bubble-bot">{content}</div>
-                {sources_html}
             </div>
         </div>""", unsafe_allow_html=True)
 
+        if sources and show_sources:
+            with st.expander("📎 Retrieved Sources"):
+                for i, s in enumerate(sources, 1):
+                    st.caption(f"**Source {i}:** {s[:300]}...")
 # ── SIDEBAR ───────────────────────────────────────────────────────────────────
 with st.sidebar:
     st.markdown('<div class="sidebar-header">🤖 RAG Chatbot</div>', unsafe_allow_html=True)

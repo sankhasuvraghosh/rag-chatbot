@@ -1,0 +1,107 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# RAG Chatbot — Docker Compose
+#
+# Services:
+#   rag-app   — FastAPI backend + Streamlit frontend (one container)
+#   ollama    — Local LLM server (Mistral 7B)
+#
+# Usage:
+#   docker compose up --build          # first run (pulls models)
+#   docker compose up                  # subsequent runs
+#   docker compose down                # stop everything
+#   docker compose logs -f rag-app     # watch logs
+# ─────────────────────────────────────────────────────────────────────────────
+
+version: "3.9"
+
+services:
+
+  # ── RAG App (FastAPI + Streamlit) ──────────────────────────────────────────
+  rag-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rag-chatbot
+    restart: unless-stopped
+    ports:
+      - "8000:8000"     # FastAPI backend
+      - "8501:8501"     # Streamlit frontend
+      - "9001:9001"     # Supervisor web UI (optional)
+    environment:
+      - FORCE_BACKEND=          # leave empty for auto-detect
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=mistral
+      - HF_MODEL=google/flan-t5-base
+      - VECTOR_STORE_PATH=/app/vector_store/
+    volumes:
+      # Persist vector store between container restarts
+      - vector_store_data:/app/vector_store
+      # Persist logs
+      - ./logs:/app/logs
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks:
+      - rag-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ── Ollama LLM Server ──────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      # Persist downloaded models — avoids re-downloading on restart
+      - ollama_models:/root/.ollama
+    networks:
+      - rag-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Ollama Model Puller ────────────────────────────────────────────────────
+  # One-shot service: pulls Mistral on first run, then exits.
+  # Won't re-pull if model is already in the ollama_models volume.
+  ollama-puller:
+    image: ollama/ollama:latest
+    container_name: rag-model-puller
+    entrypoint: >
+      sh -c "
+        echo 'Waiting for Ollama to be ready...';
+        until curl -sf http://ollama:11434/api/tags; do sleep 2; done;
+        echo 'Pulling mistral model...';
+        ollama pull mistral;
+        echo 'Model ready.';
+      "
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - ollama_models:/root/.ollama
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks:
+      - rag-network
+    restart: "no"     # run once and exit
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+volumes:
+  vector_store_data:
+    driver: local
+  ollama_models:
+    driver: local
+
+# ── Networks ──────────────────────────────────────────────────────────────────
+networks:
+  rag-network:
+    driver: bridge

@@ -108,19 +108,21 @@ async def load_models():
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
-    print(f"✅ Embeddings ready — {EMBEDDING_MODEL}")
+    print("✅ Embeddings ready")
 
-    print("⏳ Connecting to Ollama LLM...")
-    try:
-        llm = Ollama(model=OLLAMA_MODEL, temperature=0.2)
-        # Quick test call
-        llm.invoke("Say OK")
-        print(f"✅ LLM ready — {OLLAMA_MODEL}")
-    except Exception as e:
-        print(f"⚠️  Ollama not available: {e}")
-        print("   Run: ollama pull mistral   then restart the server.")
-        llm = None
+    # Force HuggingFace Flan-T5 (no Ollama needed)
+    print("⏳ Loading Flan-T5 model...")
+    from transformers import pipeline
+    from langchain_community.llms import HuggingFacePipeline
 
+    pipe = pipeline(
+    "text-generation",
+    model="gpt2",
+    max_new_tokens=256,
+    device=-1
+)
+    llm = HuggingFacePipeline(pipeline=pipe)
+    print("✅ Flan-T5 ready")
 
 # ── Utility functions ─────────────────────────────────────────────────────────
 

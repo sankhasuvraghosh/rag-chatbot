@@ -1,0 +1,112 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# RAG Chatbot — Dockerfile
+# Builds a single container that runs:
+#   • FastAPI backend  on port 8000
+#   • Streamlit frontend on port 8501
+# Ollama is NOT included (runs on host). For cloud deployment, the
+# HuggingFace Flan-T5 fallback activates automatically.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Base image ────────────────────────────────────────────────────────────────
+# Python 3.11 slim — smaller than full image, has everything we need
+FROM python:3.11-slim
+
+# ── Metadata ──────────────────────────────────────────────────────────────────
+LABEL maintainer="Sankha Suvra Ghosh <sankhasuvraghosh@gmail.com>"
+LABEL description="Local RAG Chatbot — FastAPI + Streamlit + FAISS + Flan-T5"
+LABEL version="1.0.0"
+
+# ── Environment variables ─────────────────────────────────────────────────────
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    # Try Ollama first; fall back to HuggingFace automatically
+    FORCE_BACKEND="" \
+    OLLAMA_BASE_URL="http://host.docker.internal:11434" \
+    OLLAMA_MODEL="mistral" \
+    HF_MODEL="google/flan-t5-base" \
+    # Cache HuggingFace models inside the container layer
+    TRANSFORMERS_CACHE="/app/.cache/huggingface" \
+    HF_HOME="/app/.cache/huggingface" \
+    SENTENCE_TRANSFORMERS_HOME="/app/.cache/sentence_transformers" \
+    # Streamlit config
+    STREAMLIT_SERVER_PORT=8501 \
+    STREAMLIT_SERVER_ADDRESS=0.0.0.0 \
+    STREAMLIT_SERVER_HEADLESS=true \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    # FastAPI
+    BACKEND_PORT=8000 \
+    # Vector store path inside container
+    VECTOR_STORE_PATH="/app/vector_store/"
+
+# ── System dependencies ───────────────────────────────────────────────────────
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # PDF parsing (PyMuPDF needs these)
+    libmupdf-dev \
+    libfreetype6-dev \
+    # Network tools (for URL scraping)
+    curl \
+    wget \
+    # Process management (to run both servers)
+    supervisor \
+    # Clean up apt cache to reduce image size
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Working directory ─────────────────────────────────────────────────────────
+WORKDIR /app
+
+# ── Python dependencies ───────────────────────────────────────────────────────
+# Copy requirements first — Docker caches this layer
+# Re-runs only if requirements.txt changes
+COPY requirements.txt .
+
+RUN pip install --upgrade pip --no-cache-dir && \
+    pip install --no-cache-dir -r requirements.txt
+
+# ── Pre-download models ───────────────────────────────────────────────────────
+# Bake the embedding model into the image at build time.
+# This means the first run doesn't need internet access.
+RUN python -c "\
+from sentence_transformers import SentenceTransformer; \
+print('Downloading all-MiniLM-L6-v2...'); \
+SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2'); \
+print('Done.')"
+
+# Pre-download Flan-T5 (HuggingFace fallback LLM)
+RUN python -c "\
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM; \
+print('Downloading google/flan-t5-base...'); \
+AutoTokenizer.from_pretrained('google/flan-t5-base'); \
+AutoModelForSeq2SeqLM.from_pretrained('google/flan-t5-base'); \
+print('Done.')"
+
+# ── Copy application code ─────────────────────────────────────────────────────
+COPY backend/   ./backend/
+COPY frontend/  ./frontend/
+
+# ── Create necessary directories ──────────────────────────────────────────────
+RUN mkdir -p \
+    /app/vector_store \
+    /app/vector_store/faiss_index \
+    /app/vector_store/backup \
+    /app/.cache/huggingface \
+    /app/.cache/sentence_transformers \
+    /app/logs
+
+# ── Supervisor config ─────────────────────────────────────────────────────────
+# Supervisor runs both FastAPI and Streamlit as managed processes.
+# It restarts them if they crash and logs output separately.
+COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+# ── Ports ─────────────────────────────────────────────────────────────────────
+EXPOSE 8000
+EXPOSE 8501
+
+# ── Health check ──────────────────────────────────────────────────────────────
+# Docker checks the backend /health endpoint every 30s.
+# Container is marked unhealthy if it fails 3 times in a row.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# ── Entrypoint ────────────────────────────────────────────────────────────────
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
