@@ -258,7 +258,7 @@ Pull requests are welcome! For major changes, please open an issue first to disc
 3nd Year B.Tech CSE (AIML) — Future Institute of Technology, Durgapur
 
 [![GitHub](https://img.shields.io/badge/GitHub-sankhasuvraghosh-black?style=flat-square&logo=github)](https://github.com/sankhasuvraghosh)
-[![Email](https://img.shields.io/badge/Email-sankhasuvraghosh@gmail.com-red?style=flat-square&logo=gmail)](mailto:sankhasuvraghosh@gmail.com)
+[![Email](https://img.shields.io/badge/Email-sankhasuvraghosh2006@gmail.com-red?style=flat-square&logo=gmail)](mailto:sankhasuvraghos2006h@gmail.com)
 
 ---
 
